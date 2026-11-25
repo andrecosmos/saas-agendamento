@@ -1,6 +1,16 @@
+import { existsSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import process from 'node:process';
+import { fileURLToPath } from 'node:url';
 
-process.loadEnvFile('.env.local');
+const projectDirectory = dirname(fileURLToPath(import.meta.url));
+
+for (const fileName of ['.env.local', '.env']) {
+  const filePath = resolve(projectDirectory, fileName);
+  if (existsSync(filePath)) {
+    process.loadEnvFile(filePath);
+  }
+}
 
 const { default: app } = await import('./api/index.js');
 
