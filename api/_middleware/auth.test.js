@@ -5,6 +5,7 @@ import process from 'node:process';
 
 import {
   authenticate,
+  authenticateIfPresent,
   createAccessToken,
   requireCompanyScope,
   requireAdmin,
@@ -71,6 +72,30 @@ test('accepts a valid token and attaches verified identity', () => {
     companyId: user.companyId,
     role: user.role
   });
+});
+
+test('allows requests without credentials when authentication is optional', () => {
+  const response = createResponse();
+  let nextCalled = false;
+
+  authenticateIfPresent({ get: () => undefined }, response, () => {
+    nextCalled = true;
+  });
+
+  assert.equal(nextCalled, true);
+  assert.equal(response.statusCode, null);
+});
+
+test('rejects an invalid provided token when authentication is optional', () => {
+  const response = createResponse();
+  let nextCalled = false;
+
+  authenticateIfPresent({ get: () => 'Bearer invalid-token' }, response, () => {
+    nextCalled = true;
+  });
+
+  assert.equal(response.statusCode, 401);
+  assert.equal(nextCalled, false);
 });
 
 test('rejects tokens signed with another secret', () => {

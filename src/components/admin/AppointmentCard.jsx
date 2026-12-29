@@ -1,16 +1,22 @@
 import { useState } from 'react';
 import { formatBusinessDate, formatBusinessTime } from '../../../shared/dateTime.js';
+import { gerarLinkWhatsApp } from '../../hooks/whatsappHelper.js';
 
 // 1. IMPORTAR OS ESTILOS MODULE
 import styles from './AppointmentCard.module.css';
 
 export default function AppointmentCard({
     appointment,
+    companyName,
     onStatusChange,
-    onRegisterPayment
+    onRegisterPayment,
+    onCreateInfinitePayLink
 }) {
     const [paymentMethod, setPaymentMethod] = useState('pix');
     const [isRegisteringPayment, setIsRegisteringPayment] = useState(false);
+    const [isCreatingCheckout, setIsCreatingCheckout] = useState(false);
+    const [generatedCheckoutUrl, setGeneratedCheckoutUrl] = useState('');
+    const [checkoutError, setCheckoutError] = useState('');
 
     const {
         _id,
@@ -32,9 +38,46 @@ export default function AppointmentCard({
         ? serviceIds.map((service) => service?.name).filter(Boolean).join(', ')
         : serviceId?.name;
 
+    const checkoutUrl = generatedCheckoutUrl || appointment.gatewayCheckoutUrl || '';
+
+    const whatsappAppointment = {
+        servico: serviceNames || 'Serviço',
+        profissional: professionalId?.name || 'Profissional',
+        data: formatBusinessDate(startTime),
+        horario: formatBusinessTime(startTime),
+        telefoneCliente: customerId?.telefone || '',
+        nomeCliente: customerId?.nome || 'Cliente',
+        paymentAmount: amountToReceive,
+        checkoutUrl
+    };
+    const company = { name: companyName };
+    const reminderWhatsAppUrl = ['pending', 'confirmed'].includes(status)
+        ? gerarLinkWhatsApp(whatsappAppointment, company, 'reminder')
+        : '';
+    const paymentWhatsAppUrl = checkoutUrl
+        ? gerarLinkWhatsApp(whatsappAppointment, company, 'payment')
+        : '';
+
+    async function handleCreateInfinitePayLink() {
+        try {
+            setIsCreatingCheckout(true);
+            setCheckoutError('');
+            const generatedUrl = await onCreateInfinitePayLink(_id);
+            if (!generatedUrl) {
+                throw new Error('A InfinitePay não retornou o link do checkout.');
+            }
+            setGeneratedCheckoutUrl(generatedUrl);
+        } catch (error) {
+            setCheckoutError(error.message || 'Não foi possível gerar o checkout.');
+        } finally {
+            setIsCreatingCheckout(false);
+        }
+    }
+
     async function handleRegisterPayment(event) {
         event.preventDefault();
         const methodLabel = {
+            infinitepay: 'InfinitePay',
             pix: 'Pix',
             cash: 'dinheiro',
             card: 'cartão'
@@ -56,7 +99,7 @@ export default function AppointmentCard({
 
     function getPaymentMethodLabel(method) {
         return {
-            mercado_pago: 'Online (Mercado Pago)',
+            infinitepay: 'Online (InfinitePay)',
             pix: 'Pix',
             cash: 'Dinheiro',
             card: 'Cartão'
@@ -179,6 +222,7 @@ export default function AppointmentCard({
                             aria-label="Método de pagamento recebido"
                             disabled={isRegisteringPayment}
                         >
+                            <option value="infinitepay">InfinitePay</option>
                             <option value="pix">Pix</option>
                             <option value="cash">Dinheiro</option>
                             <option value="card">Cartão</option>
@@ -188,6 +232,53 @@ export default function AppointmentCard({
                         </button>
                     </form>
                 )}
+
+                <div className={styles.whatsappActions}>
+                    {reminderWhatsAppUrl && (
+                        <a
+                            href={reminderWhatsAppUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className={styles.btnWhatsApp}
+                        >
+                            Enviar lembrete
+                        </a>
+                    )}
+
+                    {paymentStatus !== 'paid' && status !== 'canceled' && (
+                        checkoutUrl ? (
+                            paymentWhatsAppUrl ? (
+                                <a
+                                    href={paymentWhatsAppUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className={styles.btnWhatsApp}
+                                >
+                                    Enviar link InfinitePay
+                                </a>
+                            ) : (
+                                <p className={styles.checkoutError}>
+                                    Telefone inválido para envio pelo WhatsApp.
+                                </p>
+                            )
+                        ) : (
+                            <button
+                                type="button"
+                                onClick={handleCreateInfinitePayLink}
+                                className={styles.btnPayment}
+                                disabled={isCreatingCheckout}
+                            >
+                                {isCreatingCheckout ? 'Gerando checkout...' : 'Gerar link InfinitePay'}
+                            </button>
+                        )
+                    )}
+
+                    {checkoutError && (
+                        <p className={styles.checkoutError} role="alert">
+                            {checkoutError}
+                        </p>
+                    )}
+                </div>
 
             </div>
 

@@ -1,6 +1,9 @@
 import express from 'express';
 import { connectToDatabase } from './_config/database.js';
-import { MercadoPagoConfig, Payment as MPPayment, Preference } from 'mercadopago';
+import {
+  checkInfinitePayPayment,
+  createInfinitePayCheckout
+} from './_services/infinitePay.js';
 
 import { Company } from './_models/Company.js';
 import { Appointment } from './_models/Appointment.js';
@@ -16,6 +19,7 @@ import bcrypt from 'bcryptjs';
 import process from 'node:process';
 import {
   authenticate,
+  authenticateIfPresent,
   createAccessToken,
   requireAdmin,
   requireCompanyScope,
@@ -123,7 +127,7 @@ function getPublicAppUrl() {
     (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : null);
 
   if (!configuredUrl) {
-    throw new Error('PUBLIC_APP_URL ausente. Configure a origem HTTPS pública da aplicação; localhost não recebe webhooks do Mercado Pago.');
+    throw new Error('PUBLIC_APP_URL ausente. Configure a origem HTTPS pública da aplicação para retornar do checkout.');
   }
 
   let appUrl;
@@ -133,20 +137,19 @@ function getPublicAppUrl() {
     throw new Error('PUBLIC_APP_URL inválida. Informe apenas a origem HTTPS pública, sem caminho.');
   }
   if (appUrl.protocol !== 'https:') {
-    throw new Error('PUBLIC_APP_URL deve ser HTTPS e acessível publicamente; localhost não recebe webhooks do Mercado Pago.');
+    throw new Error('PUBLIC_APP_URL deve ser HTTPS e acessível publicamente para o checkout.');
   }
 
   return appUrl.origin;
 }
 
-function getCompanyResponse(company, mercadoPagoConfigured) {
+function getCompanyResponse(company) {
   const companyData = company.toObject ? company.toObject() : { ...company };
-  if (companyData.settings) {
-    delete companyData.settings.mercadoPagoAccessToken;
-  }
+  const settings = companyData.settings || {};
+  companyData.isBookingOpen = companyData.isBookingOpen !== false;
   companyData.settings = {
-    ...companyData.settings,
-    mercadoPagoConfigured
+    infinitePayApiKeyConfigured: Boolean(settings.infinitePayApiKey),
+    infinitePayHandleConfigured: Boolean(settings.infinitePayHandle)
   };
   return companyData;
 }
@@ -184,15 +187,13 @@ app.get('/api/companies/get-by-slug', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
     const { slug } = req.query;
     if (!slug) return res.status(400).json({ error: 'Slug obrigatório.' });
-    const company = await Company.findOne({ slug }).lean();
+    const company = await Company.findOne({ slug })
+      .select('+settings.infinitePayApiKey')
+      .lean();
     if (!company) return res.status(404).json({ error: 'Não encontrado.' });
-    const mercadoPagoConfigured = await Company.exists({
-      _id: company._id,
-      'settings.mercadoPagoAccessToken': { $type: 'string', $ne: '' }
-    });
     return res.status(200).json({
       success: true,
-      company: getCompanyResponse(company, Boolean(mercadoPagoConfigured))
+      company: getCompanyResponse(company)
     });
   } catch (e) { return res.status(500).json({ error: e.message }); }
 });
@@ -205,8 +206,11 @@ app.patch('/api/companies/update', authenticate, requireAdmin, requireCompanySco
     const { 
       name, 
       phone, 
-      mercadoPagoAccessToken, 
-      clearMercadoPagoAccessToken,
+      isBookingOpen,
+      infinitePayApiKey,
+      clearInfinitePayApiKey,
+      infinitePayHandle,
+      clearInfinitePayHandle,
       bannerUrl,
       logoUrl
     } = req.body;
@@ -216,6 +220,12 @@ app.patch('/api/companies/update', authenticate, requireAdmin, requireCompanySco
     const updateData = {};
     if (name) updateData.name = name;
     if (phone) updateData.phone = phone;
+    if (isBookingOpen !== undefined) {
+      if (typeof isBookingOpen !== 'boolean') {
+        return res.status(400).json({ error: 'O status da agenda deve ser verdadeiro ou falso.' });
+      }
+      updateData.isBookingOpen = isBookingOpen;
+    }
 
     // --- NOVAS VALIDAÇÕES PARA AS IMAGENS ---
     // Validamos se são strings legítimas antes de salvar para evitar sujeira no banco
@@ -234,24 +244,40 @@ app.patch('/api/companies/update', authenticate, requireAdmin, requireCompanySco
     }
     // ----------------------------------------
 
-    // Valitações do Mercado Pago (Mantidas idênticas ao seu original)
-    if (clearMercadoPagoAccessToken !== undefined && typeof clearMercadoPagoAccessToken !== 'boolean') {
-      return res.status(400).json({ error: 'A opção de remover o token do Mercado Pago é inválida.' });
+    if (clearInfinitePayApiKey !== undefined && typeof clearInfinitePayApiKey !== 'boolean') {
+      return res.status(400).json({ error: 'A opção de remover a API Key da InfinitePay é inválida.' });
     }
-    if (clearMercadoPagoAccessToken && mercadoPagoAccessToken !== undefined) {
-      return res.status(400).json({ error: 'Informe um novo token ou solicite a remoção, não ambos.' });
+    if (clearInfinitePayHandle !== undefined && typeof clearInfinitePayHandle !== 'boolean') {
+      return res.status(400).json({ error: 'A opção de remover a InfiniteTag é inválida.' });
     }
-    if (mercadoPagoAccessToken !== undefined) {
+    if (clearInfinitePayApiKey && infinitePayApiKey !== undefined) {
+      return res.status(400).json({ error: 'Informe uma nova API Key ou solicite a remoção, não ambos.' });
+    }
+    if (clearInfinitePayHandle && infinitePayHandle !== undefined) {
+      return res.status(400).json({ error: 'Informe uma nova InfiniteTag ou solicite a remoção, não ambos.' });
+    }
+    if (infinitePayApiKey !== undefined) {
       if (
-        typeof mercadoPagoAccessToken !== 'string' ||
-        !mercadoPagoAccessToken.trim() ||
-        mercadoPagoAccessToken.trim().length > 1000
+        typeof infinitePayApiKey !== 'string' ||
+        !infinitePayApiKey.trim() ||
+        infinitePayApiKey.trim().length > 1000
       ) {
-        return res.status(400).json({ error: 'O token do Mercado Pago informado é inválido.' });
+        return res.status(400).json({ error: 'A API Key da InfinitePay informada é inválida.' });
       }
-      updateData['settings.mercadoPagoAccessToken'] = mercadoPagoAccessToken.trim();
-    } else if (clearMercadoPagoAccessToken) {
-      updateData['settings.mercadoPagoAccessToken'] = null;
+      updateData['settings.infinitePayApiKey'] = infinitePayApiKey.trim();
+    } else if (clearInfinitePayApiKey) {
+      updateData['settings.infinitePayApiKey'] = null;
+    }
+    if (infinitePayHandle !== undefined) {
+      const normalizedHandle = typeof infinitePayHandle === 'string'
+        ? infinitePayHandle.trim().replace(/^\$/, '')
+        : '';
+      if (!normalizedHandle || normalizedHandle.length > 100) {
+        return res.status(400).json({ error: 'A InfiniteTag informada é inválida.' });
+      }
+      updateData['settings.infinitePayHandle'] = normalizedHandle;
+    } else if (clearInfinitePayHandle) {
+      updateData['settings.infinitePayHandle'] = null;
     }
 
     if (Object.keys(updateData).length === 0) {
@@ -262,14 +288,12 @@ app.patch('/api/companies/update', authenticate, requireAdmin, requireCompanySco
     await Company.findByIdAndUpdate(companyId, updateData, { returnDocument: 'after' });
     
     const company = await Company.findById(companyId)
-      .select('+settings.mercadoPagoAccessToken');
+      .select('+settings.infinitePayApiKey');
     if (!company) return res.status(404).json({ error: 'Empresa não encontrada.' });
 
-    const mercadoPagoConfigured = Boolean(company.settings?.mercadoPagoAccessToken);
-    
     return res.status(200).json({
       success: true,
-      company: getCompanyResponse(company, mercadoPagoConfigured)
+      company: getCompanyResponse(company)
     });
   } catch (e) {
     return res.status(500).json({ error: e.message });
@@ -405,7 +429,7 @@ app.get('/api/appointments/list', authenticate, requireAdmin, requireCompanyScop
 // ==========================================
 // ROTAS: APPOINTMENTS (SLOTS DA PÁGINA AGENDAR)
 // ==========================================
-app.get('/api/appointments/available-slots', async (req, res) => {
+app.get('/api/appointments/available-slots', authenticateIfPresent, async (req, res) => {
   try {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
     const { companyId, professionalId, serviceId, serviceIds, date } = req.query;
@@ -420,6 +444,20 @@ app.get('/api/appointments/available-slots', async (req, res) => {
       !date
     ) {
       return res.status(400).json({ error: 'Empresa, profissional, serviços e data válidos são obrigatórios.' });
+    }
+
+    const company = await Company.findById(companyId).select('isBookingOpen').lean();
+    if (!company) {
+      return res.status(404).json({ error: 'Empresa não encontrada.' });
+    }
+    const canBookForClosedAgenda = req.auth?.role === 'admin' &&
+      req.auth.companyId === String(company._id);
+    if (company.isBookingOpen === false && !canBookForClosedAgenda) {
+      return res.status(200).json({
+        success: true,
+        isBookingOpen: false,
+        availableSlots: []
+      });
     }
 
     const [services, professional] = await Promise.all([
@@ -475,6 +513,7 @@ app.get('/api/appointments/available-slots', async (req, res) => {
 
     return res.status(200).json({
       success: true,
+      isBookingOpen: company.isBookingOpen !== false,
       availableSlots: slotsFormatted
     });
   } catch (e) {
@@ -513,12 +552,24 @@ app.post('/api/appointments/create', authenticate, requireCompanyScope, async (r
       return res.status(403).json({ error: 'Clientes só podem criar agendamentos para si mesmos.' });
     }
 
-    const [customer, services, professional] = await Promise.all([
+    const companyPromise = req.auth.role === 'user'
+      ? Company.findById(companyId)
+        .select('+settings.infinitePayApiKey settings.infinitePayHandle isBookingOpen name slug')
+        .lean()
+      : Promise.resolve(null);
+    const [company, customer, services, professional] = await Promise.all([
+      companyPromise,
       User.findOne({ _id: customerId, companyId, role: 'user' }).select('_id email nome').lean(),
       Service.find({ _id: { $in: requestedServiceIds }, companyId, isActive: true }).lean(),
       Staff.findOne({ _id: professionalId, companyId, isActive: true }).select('_id').lean()
     ]);
 
+    if (req.auth.role === 'user' && !company) {
+      return res.status(404).json({ error: 'Empresa não encontrada.' });
+    }
+    if (req.auth.role === 'user' && company.isBookingOpen === false) {
+      return res.status(409).json({ error: 'A agenda está temporariamente fechada para novos agendamentos.' });
+    }
     if (!customer) {
       return res.status(404).json({ error: 'Cliente não encontrado para esta empresa.' });
     }
@@ -530,26 +581,22 @@ app.post('/api/appointments/create', authenticate, requireCompanyScope, async (r
     }
 
     let checkoutConfiguration = null;
-    if (req.auth.role === 'user') {
-      const company = await Company.findById(companyId)
-        .select('+settings.mercadoPagoAccessToken')
-        .lean();
-      if (company?.settings?.mercadoPagoAccessToken) {
-        try {
-          const publicAppUrl = getPublicAppUrl();
-          const webhookUrl = new URL('/api/webhooks/mercado-pago', publicAppUrl);
-          webhookUrl.searchParams.set('companyId', String(company._id));
-
-          checkoutConfiguration = {
-            accessToken: company.settings.mercadoPagoAccessToken,
-            companyName: company.name,
-            companySlug: company.slug,
-            publicAppUrl,
-            notificationUrl: webhookUrl.href
-          };
-        } catch (error) {
-          console.warn('Checkout indisponível para este agendamento; pagamento poderá ser feito no estabelecimento:', error.message);
-        }
+    let checkoutUnavailableReason = '';
+    if (
+      req.auth.role === 'user' &&
+      (company.settings?.infinitePayApiKey || company.settings?.infinitePayHandle)
+    ) {
+      try {
+        checkoutConfiguration = {
+          apiKey: company.settings.infinitePayApiKey,
+          handle: company.settings.infinitePayHandle,
+          companyName: company.name,
+          companySlug: company.slug,
+          publicAppUrl: getPublicAppUrl()
+        };
+      } catch (error) {
+        checkoutUnavailableReason = error.message;
+        console.warn('Checkout indisponível para este agendamento:', error.message);
       }
     }
 
@@ -628,6 +675,16 @@ app.post('/api/appointments/create', authenticate, requireCompanyScope, async (r
     let hasOverlap = false;
 
     try {
+      if (req.auth.role === 'user') {
+        const bookingCompany = await Company.exists({
+          _id: companyId,
+          isBookingOpen: { $ne: false }
+        });
+        if (!bookingCompany) {
+          return res.status(409).json({ error: 'A agenda está temporariamente fechada para novos agendamentos.' });
+        }
+      }
+
       hasOverlap = Boolean(await Appointment.exists({
         companyId,
         professionalId,
@@ -663,73 +720,56 @@ app.post('/api/appointments/create', authenticate, requireCompanyScope, async (r
     }
 
     if (checkoutConfiguration) {
-      const checkoutReturnUrl = new URL(`/${encodeURIComponent(checkoutConfiguration.companySlug)}`, checkoutConfiguration.publicAppUrl);
-      const successUrl = new URL(checkoutReturnUrl);
-      successUrl.searchParams.set('checkout_return', 'success');
-      const pendingUrl = new URL(checkoutReturnUrl);
-      pendingUrl.searchParams.set('checkout_return', 'pending');
-      const failureUrl = new URL(checkoutReturnUrl);
-      failureUrl.searchParams.set('checkout_return', 'failure');
-
       try {
-        const preference = new Preference(new MercadoPagoConfig({
-          accessToken: checkoutConfiguration.accessToken
-        }));
-        const preferenceResponse = await preference.create({
-          body: {
-            items: orderedServices.map((service) => ({
-              id: String(service._id),
-              title: `${service.name} - ${checkoutConfiguration.companyName}`,
-              quantity: 1,
-              unit_price: Number(service.price),
-              currency_id: 'BRL'
-            })),
-            payer: customer.email ? { email: customer.email } : undefined,
-            external_reference: String(newAppointment._id),
-            metadata: {
-              appointment_id: String(newAppointment._id),
-              company_id: String(companyId)
-            },
-            back_urls: {
-              success: successUrl.toString(),
-              pending: pendingUrl.toString(),
-              failure: failureUrl.toString()
-            },
-            auto_return: 'approved',
-            notification_url: checkoutConfiguration.notificationUrl.toString(),
-          }
+        const redirectUrl = new URL(
+          `/${encodeURIComponent(checkoutConfiguration.companySlug)}`,
+          checkoutConfiguration.publicAppUrl
+        );
+        redirectUrl.searchParams.set('checkout_return', 'success');
+        const checkoutUrl = await createInfinitePayCheckout({
+          apiKey: checkoutConfiguration.apiKey,
+          handle: checkoutConfiguration.handle,
+          items: orderedServices.map((service) => ({
+            quantity: 1,
+            price: Math.round(Number(service.price) * 100),
+            description: `${service.name} - ${checkoutConfiguration.companyName}`
+          })),
+          orderNsu: String(newAppointment._id),
+          redirectUrl: redirectUrl.toString()
         });
 
-        if (!preferenceResponse.id || !preferenceResponse.init_point) {
-          throw new Error('Mercado Pago não retornou os dados necessários para o checkout.');
-        }
-
-        await Appointment.updateOne(
+        const updateResult = await Appointment.updateOne(
           { _id: newAppointment._id, companyId },
           {
             $set: {
-              gatewayPreferenceId: String(preferenceResponse.id),
-              gatewayCheckoutUrl: preferenceResponse.init_point
+              gatewayOrderNsu: String(newAppointment._id),
+              gatewayCheckoutUrl: checkoutUrl
             }
           }
         );
+        if (updateResult.modifiedCount !== 1) {
+          throw new Error('Não foi possível salvar o link de checkout do agendamento.');
+        }
 
         return res.status(201).json({
           success: true,
-          message: 'Agendamento confirmado. Você pode pagar pelo checkout ou no estabelecimento.',
-          checkoutUrl: preferenceResponse.init_point,
+          message: 'Agendamento confirmado. Você pode pagar pela InfinitePay ou no estabelecimento.',
+          checkoutUrl,
           data: newAppointment
         });
       } catch (error) {
-        console.error(`Falha ao criar preferência do Mercado Pago; agendamento confirmado para pagamento no estabelecimento: ${error.message}`);
+        checkoutUnavailableReason = error.message;
+        console.error(`Falha ao criar checkout InfinitePay para o agendamento ${newAppointment._id}: ${error.message}`);
       }
     }
 
     return res.status(201).json({
       success: true,
-      message: req.auth.role === 'user'
-        ? 'Agendamento confirmado. O pagamento poderá ser feito no estabelecimento.'
-        : 'Agendamento realizado com sucesso!',
+      message: checkoutUnavailableReason
+        ? 'Agendamento confirmado, mas não foi possível disponibilizar o checkout InfinitePay. O pagamento deverá ser feito no estabelecimento.'
+        : req.auth.role === 'user'
+          ? 'Agendamento confirmado. O pagamento poderá ser feito no estabelecimento.'
+          : 'Agendamento realizado com sucesso!',
       data: newAppointment
     });
   } catch (e) { 
@@ -764,11 +804,126 @@ app.patch('/api/appointments/update-status', authenticate, requireAdmin, require
 });
 
 
-// Rota para registrar pagamento presencial
+app.post('/api/appointments/infinitepay-link', authenticate, requireAdmin, requireCompanyScope, async (req, res) => {
+  try {
+    const { appointmentId } = req.body;
+    if (!mongoose.isValidObjectId(appointmentId)) {
+      return res.status(400).json({ error: 'Agendamento inválido.' });
+    }
+
+    const appointment = await Appointment.findOne({
+      _id: appointmentId,
+      companyId: req.auth.companyId
+    })
+      .populate('serviceId')
+      .populate('serviceIds');
+    if (!appointment) {
+      return res.status(404).json({ error: 'Agendamento não encontrado.' });
+    }
+    if (appointment.status === 'canceled' || appointment.paymentStatus === 'paid') {
+      return res.status(409).json({ error: 'Este agendamento não aceita um novo link de pagamento.' });
+    }
+    if (appointment.gatewayCheckoutUrl) {
+      return res.status(200).json({
+        success: true,
+        checkoutUrl: appointment.gatewayCheckoutUrl,
+        reused: true
+      });
+    }
+
+    const company = await Company.findById(req.auth.companyId)
+      .select('+settings.infinitePayApiKey settings.infinitePayHandle name')
+      .lean();
+    if (!company) {
+      return res.status(404).json({ error: 'Empresa não encontrada.' });
+    }
+    if (!company.settings?.infinitePayApiKey && !company.settings?.infinitePayHandle) {
+      return res.status(503).json({ error: 'A integração da InfinitePay não está configurada.' });
+    }
+
+    const serviceRecords = appointment.serviceIds?.length
+      ? appointment.serviceIds
+      : [appointment.serviceId].filter(Boolean);
+    const paymentAmount = appointment.paymentAmount == null
+      ? serviceRecords.reduce((total, service) => total + Number(service.price || 0), 0)
+      : Number(appointment.paymentAmount);
+    const amountInCents = Math.round(paymentAmount * 100);
+    if (
+      appointment.paymentCurrency !== 'BRL' ||
+      !Number.isSafeInteger(amountInCents) ||
+      amountInCents <= 0
+    ) {
+      return res.status(400).json({ error: 'O agendamento não possui um valor válido para o checkout.' });
+    }
+
+    const serviceNames = serviceRecords.map((service) => service.name).filter(Boolean);
+    const orderNsu = String(appointment._id);
+    const description = [
+      serviceNames.length ? serviceNames.join(', ') : `Agendamento - ${company.name}`,
+      `${getBusinessDate(appointment.startTime)} às ${formatBusinessTime(appointment.startTime)}`
+    ].join(' - ');
+    let checkoutUrl;
+    try {
+      checkoutUrl = await createInfinitePayCheckout({
+        apiKey: company.settings.infinitePayApiKey,
+        handle: company.settings.infinitePayHandle,
+        items: [{
+          quantity: 1,
+          price: amountInCents,
+          description
+        }],
+        orderNsu
+      });
+    } catch (error) {
+      console.error(`Falha ao gerar link InfinitePay para ${appointment._id}:`, error);
+      return res.status(502).json({ error: 'Não foi possível gerar o link InfinitePay agora.' });
+    }
+
+    const updateResult = await Appointment.updateOne(
+      {
+        _id: appointment._id,
+        companyId: req.auth.companyId,
+        status: { $ne: 'canceled' },
+        paymentStatus: { $ne: 'paid' },
+        gatewayCheckoutUrl: { $in: [null, ''] }
+      },
+      {
+        $set: {
+          gatewayOrderNsu: orderNsu,
+          gatewayCheckoutUrl: checkoutUrl,
+          paymentAmount
+        }
+      }
+    );
+    if (updateResult.modifiedCount !== 1) {
+      const currentAppointment = await Appointment.findOne({
+        _id: appointment._id,
+        companyId: req.auth.companyId,
+        status: { $ne: 'canceled' },
+        paymentStatus: { $ne: 'paid' }
+      }).select('gatewayCheckoutUrl').lean();
+      if (currentAppointment?.gatewayCheckoutUrl) {
+        return res.status(200).json({
+          success: true,
+          checkoutUrl: currentAppointment.gatewayCheckoutUrl,
+          reused: true
+        });
+      }
+      return res.status(409).json({ error: 'O estado do agendamento mudou ao gerar o checkout.' });
+    }
+
+    return res.status(201).json({ success: true, checkoutUrl, reused: false });
+  } catch (error) {
+    console.error('Erro ao processar link InfinitePay para o agendamento:', error);
+    return res.status(500).json({ error: 'Erro interno ao processar o link InfinitePay.' });
+  }
+});
+
+// Rota para registrar pagamento confirmado pelo administrador
 app.patch('/api/appointments/record-payment', authenticate, requireAdmin, requireCompanyScope, async (req, res) => {
   try {
     const { appointmentId, method } = req.body;
-    const allowedMethods = ['pix', 'cash', 'card'];
+    const allowedMethods = ['infinitepay', 'pix', 'cash', 'card'];
     if (!mongoose.isValidObjectId(appointmentId) || !allowedMethods.includes(method)) {
       return res.status(400).json({ error: 'Agendamento ou método de pagamento inválido.' });
     }
@@ -821,7 +976,7 @@ app.patch('/api/appointments/record-payment', authenticate, requireAdmin, requir
 
     return res.status(200).json({ success: true, data: updatedAppointment });
   } catch (error) {
-    console.error('Erro ao registrar pagamento presencial:', error);
+    console.error('Erro ao registrar pagamento:', error);
     return res.status(500).json({ error: 'Não foi possível registrar o pagamento.' });
   }
 });
@@ -889,7 +1044,7 @@ app.get('/api/reports/summary', authenticate, requireAdmin, requireCompanyScope,
               { paymentReceivedAt: { $gte: start, $lt: endExclusive } },
               {
                 paymentReceivedAt: null,
-                gatewayPaymentId: { $exists: true, $ne: null },
+                gatewayTransactionNsu: { $exists: true, $ne: null },
                 updatedAt: { $gte: start, $lt: endExclusive }
               }
             ]
@@ -898,10 +1053,7 @@ app.get('/api/reports/summary', authenticate, requireAdmin, requireCompanyScope,
         {
           $group: {
             _id: {
-              $ifNull: [
-                '$paymentMethod',
-                { $cond: [{ $ifNull: ['$gatewayPaymentId', false] }, 'mercado_pago', 'unknown'] }
-              ]
+              $ifNull: ['$paymentMethod', 'unknown']
             },
             count: { $sum: 1 },
             amount: {
@@ -1241,120 +1393,116 @@ app.delete('/api/cliente/cancelar/:id', authenticate, requireCustomer, async (re
   }
 });
 
-//Rota do MercadoPago
-app.post('/api/webhooks/mercado-pago',cors(), async (req, res) => {
+app.post('/api/payments/infinitepay/verify', authenticate, requireCustomer, requireCompanyScope, async (req, res) => {
   try {
-    const notificationType = req.query.type || req.query.topic || req.body?.type || req.body?.topic;
-    if (notificationType !== 'payment') {
-      return res.status(200).send('Evento ignorado.');
-    }
-
-    const paymentId = req.query['data.id'] ||
-      req.query.id ||
-      req.body?.data?.id ||
-      req.body?.id;
-    const companyId = req.query.companyId || req.body?.company_id;
-    if (!paymentId || !mongoose.isValidObjectId(companyId)) {
-      return res.status(400).send('Identificadores do pagamento ou da empresa inválidos.');
-    }
-
-    const company = await Company.findById(companyId)
-      .select('+settings.mercadoPagoAccessToken')
-      .lean();
-    if (!company) return res.status(404).send('Empresa não encontrada.');
-    if (!company.settings?.mercadoPagoAccessToken) {
-      console.error(`Empresa ${companyId} não possui credencial do Mercado Pago.`);
-      return res.status(503).send('Credencial do Mercado Pago indisponível.');
-    }
-
-    const paymentClient = new MPPayment(new MercadoPagoConfig({
-      accessToken: company.settings.mercadoPagoAccessToken
-    }));
-    const payment = await paymentClient.get({ id: String(paymentId) });
-    const appointmentId = payment.external_reference;
-    if (!mongoose.isValidObjectId(appointmentId)) {
-      console.warn(`Pagamento Mercado Pago ${paymentId} sem referência de agendamento válida.`);
-      return res.status(200).send('Pagamento sem referência reconhecida.');
+    const { companyId, orderNsu, transactionNsu, slug } = req.body;
+    if (
+      !mongoose.isValidObjectId(companyId) ||
+      !mongoose.isValidObjectId(orderNsu) ||
+      typeof transactionNsu !== 'string' ||
+      !transactionNsu.trim() ||
+      transactionNsu.length > 200 ||
+      typeof slug !== 'string' ||
+      !slug.trim() ||
+      slug.length > 200
+    ) {
+      return res.status(400).json({ error: 'Dados de retorno da InfinitePay inválidos.' });
     }
 
     const appointment = await Appointment.findOne({
-      _id: appointmentId,
-      companyId
-    });
+      _id: orderNsu,
+      companyId,
+      customerId: req.auth.userId
+    }).lean();
     if (!appointment) {
-      console.warn(`Pagamento ${paymentId} não corresponde a um agendamento da empresa ${companyId}.`);
-      return res.status(200).send('Agendamento não encontrado.');
+      return res.status(404).json({ error: 'Agendamento não encontrado para este cliente.' });
     }
 
-    const amountMatches = Number.isFinite(Number(payment.transaction_amount)) &&
-      Math.round(Number(payment.transaction_amount) * 100) === Math.round(Number(appointment.paymentAmount) * 100);
-    const currencyMatches = payment.currency_id === appointment.paymentCurrency;
-    const preferenceMatches = !payment.preference_id ||
-      String(payment.preference_id) === appointment.gatewayPreferenceId;
-    if (!amountMatches || !currencyMatches || !preferenceMatches) {
-      console.error(`Pagamento ${paymentId} não confere com o valor, moeda ou preferência do agendamento ${appointment._id}.`);
-      return res.status(200).send('Pagamento não corresponde ao agendamento.');
+    if (appointment.gatewayTransactionNsu) {
+      if (
+        appointment.gatewayTransactionNsu === transactionNsu &&
+        appointment.gatewaySlug === slug
+      ) {
+        return res.status(200).json({ success: true, paid: true });
+      }
+      return res.status(409).json({ error: 'Este agendamento já está associado a outra transação.' });
     }
 
-    if (
-      payment.status === 'approved' &&
-      ['pending', 'confirmed', 'completed', 'canceled'].includes(appointment.status) &&
-      appointment.paymentStatus !== 'paid'
-    ) {
-      if (appointment.status === 'pending') {
-        const overlappingAppointment = await Appointment.exists({
-          companyId,
-          professionalId: appointment.professionalId,
-          _id: { $ne: appointment._id },
-          ...activeAppointmentFilter(),
-          startTime: { $lt: appointment.endTime },
-          endTime: { $gt: appointment.startTime }
-        });
+    if (appointment.paymentStatus === 'paid') {
+      return res.status(409).json({ error: 'O pagamento deste agendamento já foi registrado.' });
+    }
 
-        if (overlappingAppointment) {
-          await Appointment.updateOne(
-            { _id: appointment._id, companyId, status: 'pending', paymentStatus: { $ne: 'paid' } },
-            {
-              $set: {
-                paymentStatus: 'paid',
-                paymentMethod: 'mercado_pago',
-                paymentReceivedAt: new Date(payment.date_approved || Date.now()),
-                paymentReceivedAmount: Number(payment.transaction_amount),
-                gatewayPaymentId: String(paymentId)
-              }
-            }
-          );
-          console.error(`Pagamento ${paymentId} aprovado para horário ocupado; agendamento ${appointment._id} precisa de conciliação.`);
-          return res.status(200).send('Pagamento recebido para conciliação.');
+    if (appointment.status === 'canceled' || appointment.gatewayOrderNsu !== orderNsu) {
+      return res.status(409).json({ error: 'Este checkout não pode ser confirmado para o agendamento.' });
+    }
+
+    const company = await Company.findById(companyId)
+      .select('+settings.infinitePayApiKey settings.infinitePayHandle')
+      .lean();
+    if (!company) {
+      return res.status(404).json({ error: 'Empresa não encontrada.' });
+    }
+    if (!company.settings?.infinitePayApiKey && !company.settings?.infinitePayHandle) {
+      return res.status(503).json({ error: 'A integração da InfinitePay não está configurada.' });
+    }
+
+    const payment = await checkInfinitePayPayment({
+      apiKey: company.settings.infinitePayApiKey,
+      handle: company.settings.infinitePayHandle,
+      orderNsu,
+      transactionNsu,
+      slug
+    });
+    if (!payment.paid) {
+      return res.status(200).json({ success: true, paid: false });
+    }
+
+    const expectedAmount = Math.round(Number(appointment.paymentAmount) * 100);
+    if (!Number.isSafeInteger(expectedAmount) || payment.amount !== expectedAmount) {
+      console.error(`Pagamento InfinitePay não confere com o valor do agendamento ${appointment._id}.`);
+      return res.status(409).json({ error: 'O valor pago não corresponde ao agendamento.' });
+    }
+
+    const updateResult = await Appointment.updateOne(
+      {
+        _id: appointment._id,
+        companyId,
+        customerId: req.auth.userId,
+        status: { $ne: 'canceled' },
+        paymentStatus: { $ne: 'paid' }
+      },
+      {
+        $set: {
+          paymentStatus: 'paid',
+          paymentMethod: 'infinitepay',
+          paymentReceivedAt: new Date(),
+          paymentReceivedAmount: payment.amount / 100,
+          gatewayTransactionNsu: transactionNsu,
+          gatewaySlug: slug,
+          gatewayCaptureMethod: payment.captureMethod
         }
       }
+    );
 
-      await Appointment.updateOne(
-        {
-          _id: appointment._id,
-          companyId,
-          status: appointment.status,
-          paymentStatus: { $ne: 'paid' }
-        },
-        {
-          $set: {
-            ...(appointment.status === 'pending' ? { status: 'confirmed' } : {}),
-            paymentStatus: 'paid',
-            paymentMethod: 'mercado_pago',
-            paymentReceivedAt: new Date(payment.date_approved || Date.now()),
-            paymentReceivedAmount: Number(payment.transaction_amount),
-            gatewayPaymentId: String(paymentId)
-          }
-        }
-      );
-      console.log(`Pagamento ${paymentId} aprovado para o agendamento confirmado ${appointment._id}.`);
+    if (updateResult.modifiedCount !== 1) {
+      const currentAppointment = await Appointment.findById(appointment._id)
+        .select('paymentStatus gatewayTransactionNsu gatewaySlug')
+        .lean();
+      if (
+        currentAppointment?.paymentStatus === 'paid' &&
+        currentAppointment.gatewayTransactionNsu === transactionNsu &&
+        currentAppointment.gatewaySlug === slug
+      ) {
+        return res.status(200).json({ success: true, paid: true });
+      }
+      return res.status(409).json({ error: 'O estado do agendamento mudou durante a confirmação.' });
     }
 
-  } catch {
-    console.error("Erro crítico no processamento do webhook do Mercado Pago.");
-    return res.status(500).send('Erro ao processar notificação.');
+    return res.status(200).json({ success: true, paid: true });
+  } catch (error) {
+    console.error('Erro ao validar pagamento InfinitePay:', error.message);
+    return res.status(502).json({ error: 'Não foi possível validar o pagamento agora.' });
   }
-  return res.status(200).send('OK');
 });
 
 

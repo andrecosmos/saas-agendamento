@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import { useParams, Outlet, useNavigate } from 'react-router-dom'; // 🌟 ADICIONADO: useNavigate
+import { useParams, Outlet, useNavigate } from 'react-router-dom';
 
 import { appointmentService } from '../../services/appointmentService';
-import { useAuth } from '../../contexts/AuthContext'; // 🌟 ADICIONADO: useAuth
-import AdminSidebar from '../../components/admin/AdminSidebar';
+import { useAuth } from '../../contexts/AuthContext';
+import AdminNavigation from '../../components/admin/AdminNavigation';
 
 import styles from './AdminLayout.module.css';
 
@@ -11,18 +11,15 @@ export default function AdminLayout() {
 
     const { companySlug } = useParams();
 
-    const navigate = useNavigate(); // 🌟 Inicializa o hook de navegação
+    const navigate = useNavigate();
 
-    const { user, logout } = useAuth(); // 🌟 Captura o usuário logado e a função de sair
+    const { user, logout } = useAuth();
 
     const [company, setCompany] = useState(null);
 
     const [loadedCompanySlug, setLoadedCompanySlug] = useState(null);
 
     const [error, setError] = useState('');
-
-    const [isMenuOpen, setIsMenuOpen] = useState(false);
-
 
     /*
      * =========================================================
@@ -73,21 +70,6 @@ export default function AdminLayout() {
     const loading = loadedCompanySlug !== companySlug;
     /*
      * =========================================================
-     * MENU MOBILE
-     * =========================================================
-     */
-
-    const toggleMenu = () => {
-
-        setIsMenuOpen(
-            previous => !previous
-        );
-
-    };
-
-
-    /*
-     * =========================================================
      * LOADING
      * =========================================================
      */
@@ -131,67 +113,32 @@ export default function AdminLayout() {
     return (
 
         <div className={styles.layoutContainer}>
+            <header className={styles.header}>
+                <div className={styles.brand}>
+                    <strong className={styles.companyName}>{company?.name || 'Painel'}</strong>
+                    <span className={styles.badge}>Painel Admin</span>
+                </div>
 
-            {/* =================================================
-                HEADER MOBILE
-            ================================================= */}
+                <div className={styles.desktopNavigation}>
+                    <AdminNavigation placement="desktop" />
+                </div>
 
-            <header className={styles.mobileHeader}>
-
-                <span className={styles.mobileTitle}>
-                    {company?.name || 'Painel'}
-                </span>
-
-                <button
-                    type="button"
-                    className={styles.menuButton}
-                    onClick={toggleMenu}
-                >
-                    ☰
-                </button>
-
+                <div className={styles.sessionActions}>
+                    <span className={styles.sessionName} title={user?.name || user?.email}>
+                        {user?.name || user?.email || 'Administrador'}
+                    </span>
+                    <button
+                        type="button"
+                        className={styles.logoutButton}
+                        onClick={() => {
+                            logout();
+                            navigate(`/${companySlug}/login`);
+                        }}
+                    >
+                        Sair
+                    </button>
+                </div>
             </header>
-
-
-            {/* =================================================
-                OVERLAY MOBILE
-            ================================================= */}
-
-            {isMenuOpen && (
-
-                <div
-                    className={styles.overlay}
-                    onClick={toggleMenu}
-                />
-
-            )}
-
-
-            {/* =================================================
-                SIDEBAR
-            ================================================= */}
-
-            <aside
-                className={`${styles.sidebar} ${
-                    isMenuOpen
-                        ? styles.sidebarOpen
-                        : ''
-                }`}
-            >
-
-                <button
-                    type="button"
-                    className={styles.closeButton}
-                    onClick={toggleMenu}
-                >
-                    ✕ Fechar Menu
-                </button>
-
-                <AdminSidebar
-                    company={company}
-                />
-
-            </aside>
 
 
             {/* =================================================
@@ -204,6 +151,7 @@ export default function AdminLayout() {
 
             </main>
 
+            <AdminNavigation placement="mobile" />
         </div>
 
     );

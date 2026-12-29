@@ -23,14 +23,16 @@ const AppointmentSchema = new mongoose.Schema({
 
   paymentMethod: {
     type: String,
-    enum: ['mercado_pago', 'pix', 'cash', 'card', null],
+    enum: ['infinitepay', 'pix', 'cash', 'card', null],
     default: null
   },
   paymentReceivedAt: { type: Date, default: null },
   paymentReceivedAmount: { type: Number, default: null },
-  gatewayPreferenceId: { type: String, default: null },
   gatewayCheckoutUrl: { type: String, default: null },
-  gatewayPaymentId: { type: String, default: null },
+  gatewayOrderNsu: { type: String, default: null },
+  gatewayTransactionNsu: { type: String, default: null },
+  gatewaySlug: { type: String, default: null },
+  gatewayCaptureMethod: { type: String, enum: ['pix', 'credit_card', null], default: null },
   paymentAmount: { type: Number, default: null },
   paymentCurrency: { type: String, default: 'BRL' },
   paymentExpiresAt: { type: Date, default: null }

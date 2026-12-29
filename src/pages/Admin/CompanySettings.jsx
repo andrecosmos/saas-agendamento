@@ -5,8 +5,11 @@ import styles from './Dashboard.module.css';
 export default function CompanySettings({ company, onUpdated }) {
     const [name, setName] = useState(company.name || '');
     const [phone, setPhone] = useState(company.phone || '');
-    const [mercadoPagoAccessToken, setMercadoPagoAccessToken] = useState('');
-    const [removeMercadoPagoToken, setRemoveMercadoPagoToken] = useState(false);
+    const [isBookingOpen, setIsBookingOpen] = useState(company.isBookingOpen !== false);
+    const [infinitePayApiKey, setInfinitePayApiKey] = useState('');
+    const [infinitePayHandle, setInfinitePayHandle] = useState('');
+    const [removeInfinitePayApiKey, setRemoveInfinitePayApiKey] = useState(false);
+    const [removeInfinitePayHandle, setRemoveInfinitePayHandle] = useState(false);
     const [isSaving, setIsSaving] = useState(false);
 
     // Referências para controlar os inputs de arquivo de forma direta
@@ -39,7 +42,8 @@ export default function CompanySettings({ company, onUpdated }) {
             
             const companyChanges = {
                 name,
-                phone
+                phone,
+                isBookingOpen
             };
 
             const bannerFile = bannerInputRef.current?.files?.[0];
@@ -54,10 +58,15 @@ export default function CompanySettings({ company, onUpdated }) {
                 companyChanges.logoUrl = uploadResult.url;
             }
 
-            if (mercadoPagoAccessToken.trim()) {
-                companyChanges.mercadoPagoAccessToken = mercadoPagoAccessToken.trim();
-            } else if (removeMercadoPagoToken) {
-                companyChanges.clearMercadoPagoAccessToken = true;
+            if (infinitePayApiKey.trim()) {
+                companyChanges.infinitePayApiKey = infinitePayApiKey.trim();
+            } else if (removeInfinitePayApiKey) {
+                companyChanges.clearInfinitePayApiKey = true;
+            }
+            if (infinitePayHandle.trim()) {
+                companyChanges.infinitePayHandle = infinitePayHandle.trim().replace(/^\$/, '');
+            } else if (removeInfinitePayHandle) {
+                companyChanges.clearInfinitePayHandle = true;
             }
 
             const response = await appointmentService.updateCompany(company._id, companyChanges);
@@ -65,10 +74,13 @@ export default function CompanySettings({ company, onUpdated }) {
             onUpdated(response.company);
             setName(response.company.name || '');
             setPhone(response.company.phone || '');
+            setIsBookingOpen(response.company.isBookingOpen !== false);
             setBannerPreview(response.company.bannerUrl || null);
             setLogoPreview(response.company.logoUrl || null);
-            setMercadoPagoAccessToken('');
-            setRemoveMercadoPagoToken(false);
+            setInfinitePayApiKey('');
+            setInfinitePayHandle('');
+            setRemoveInfinitePayApiKey(false);
+            setRemoveInfinitePayHandle(false);
             
             if (bannerInputRef.current) bannerInputRef.current.value = '';
             if (logoInputRef.current) logoInputRef.current.value = '';
@@ -86,10 +98,28 @@ export default function CompanySettings({ company, onUpdated }) {
             <div className={styles.settingsCard}>
                 <h2 className={styles.settingsTitle}>Configurações da Empresa</h2>
                 <p className={styles.settingsSubtitle}>
-                    Atualize os dados públicos e a identidade visual do estabelecimento.
+                    Atualize os dados públicos, a agenda, os pagamentos e a identidade visual do estabelecimento.
                 </p>
 
                 <form onSubmit={handleSubmit} className={styles.formContainer}>
+
+                    <div className={styles.formGroup}>
+                        <label className={styles.formLabel} htmlFor="booking-open">
+                            Agenda de novos agendamentos
+                        </label>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginTop: '0.35rem' }}>
+                            <input
+                                id="booking-open"
+                                type="checkbox"
+                                checked={isBookingOpen}
+                                onChange={(event) => setIsBookingOpen(event.target.checked)}
+                            />
+                            {isBookingOpen ? 'Aberta para clientes' : 'Fechada para clientes'}
+                        </label>
+                        <p className={styles.settingsSubtitle}>
+                            Fechar a agenda impede novos agendamentos de clientes, mas não cancela os já existentes nem bloqueia agendamentos manuais pelo painel.
+                        </p>
+                    </div>
                     
                     {/* Campo de Upload da Logotipo */}
                     <div className={styles.formGroup}>
@@ -127,14 +157,67 @@ export default function CompanySettings({ company, onUpdated }) {
                     </div>
 
                     <div className={styles.formGroup}>
-                        <label className={styles.formLabel} htmlFor="mercado-pago-token">Token de acesso do Mercado Pago</label>
-                        <input id="mercado-pago-token" type="password" autoComplete="new-password" value={mercadoPagoAccessToken} onChange={(e) => { setMercadoPagoAccessToken(e.target.value); if (e.target.value) setRemoveMercadoPagoToken(false); }} placeholder={company.settings?.mercadoPagoConfigured ? 'Token configurado; informe outro para substituí-lo' : 'Cole aqui o token'} className={styles.formInput} />
-                        {company.settings?.mercadoPagoConfigured && (
+                        <label className={styles.formLabel} htmlFor="infinitepay-api-key">API Key da InfinitePay</label>
+                        <input
+                            id="infinitepay-api-key"
+                            type="password"
+                            autoComplete="new-password"
+                            value={infinitePayApiKey}
+                            onChange={(event) => {
+                                setInfinitePayApiKey(event.target.value);
+                                if (event.target.value) setRemoveInfinitePayApiKey(false);
+                            }}
+                            placeholder={company.settings?.infinitePayApiKeyConfigured ? 'Chave configurada; informe outra para substituí-la' : 'inchk_...'}
+                            className={styles.formInput}
+                        />
+                        {company.settings?.infinitePayApiKeyConfigured && (
                             <label style={{ display: 'flex', alignItems: 'center', gap: '5px', marginTop: '8px', cursor: 'pointer' }}>
-                                <input type="checkbox" checked={removeMercadoPagoToken} onChange={(e) => { setRemoveMercadoPagoToken(e.target.checked); if (e.target.checked) setMercadoPagoAccessToken(''); }} />
-                                Remover credencial atual
+                                <input
+                                    type="checkbox"
+                                    checked={removeInfinitePayApiKey}
+                                    onChange={(event) => {
+                                        setRemoveInfinitePayApiKey(event.target.checked);
+                                        if (event.target.checked) setInfinitePayApiKey('');
+                                    }}
+                                />
+                                Remover API Key atual
                             </label>
                         )}
+                        <p className={styles.settingsSubtitle}>
+                            A chave fica somente no servidor. Se cadastrada, ela será usada sem enviar a InfiniteTag.
+                        </p>
+                    </div>
+
+                    <div className={styles.formGroup}>
+                        <label className={styles.formLabel} htmlFor="infinitepay-handle">InfiniteTag (opcional)</label>
+                        <input
+                            id="infinitepay-handle"
+                            type="text"
+                            autoComplete="off"
+                            value={infinitePayHandle}
+                            onChange={(event) => {
+                                setInfinitePayHandle(event.target.value);
+                                if (event.target.value) setRemoveInfinitePayHandle(false);
+                            }}
+                            placeholder={company.settings?.infinitePayHandleConfigured ? 'InfiniteTag configurada; informe outra para substituí-la' : 'Sua InfiniteTag, sem $'}
+                            className={styles.formInput}
+                        />
+                        {company.settings?.infinitePayHandleConfigured && (
+                            <label style={{ display: 'flex', alignItems: 'center', gap: '5px', marginTop: '8px', cursor: 'pointer' }}>
+                                <input
+                                    type="checkbox"
+                                    checked={removeInfinitePayHandle}
+                                    onChange={(event) => {
+                                        setRemoveInfinitePayHandle(event.target.checked);
+                                        if (event.target.checked) setInfinitePayHandle('');
+                                    }}
+                                />
+                                Remover InfiniteTag atual
+                            </label>
+                        )}
+                        <p className={styles.settingsSubtitle}>
+                            Configure a API Key ou a InfiniteTag. Se ambas forem informadas, a API Key será usada e a InfiniteTag omitida.
+                        </p>
                     </div>
 
                     <button type="submit" disabled={isSaving} className={styles.btnSubmit}>

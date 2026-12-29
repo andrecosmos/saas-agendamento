@@ -78,6 +78,12 @@ export function authenticate(req, res, next) {
   }
 }
 
+export function authenticateIfPresent(req, res, next) {
+  const authorization = req.get('authorization') || '';
+  if (!authorization) return next();
+  return authenticate(req, res, next);
+}
+
 export function requireAdmin(req, res, next) {
   if (req.auth?.role !== 'admin' || !req.auth.companyId) {
     return res.status(403).json({ error: 'Acesso administrativo negado.' });

@@ -207,6 +207,12 @@ export default function Dashboard() {
         }
     }
 
+    async function handleCreateInfinitePayLink(appointmentId) {
+        const response = await appointmentService.createInfinitePayLink(appointmentId, companyId);
+        setRefreshVersion((version) => version + 1);
+        return response.checkoutUrl;
+    }
+
 
     /*
      * =========================================================
@@ -570,8 +576,10 @@ export default function Dashboard() {
                         appointments={filteredAppointments}
                         loading={currentLoading}
                         error={currentError}
+                        companyName={company.name}
                         onStatusChange={handleStatusChange}
                         onRegisterPayment={handleRegisterPayment}
+                        onCreateInfinitePayLink={handleCreateInfinitePayLink}
                     />
 
                 </section>
@@ -621,8 +629,10 @@ export default function Dashboard() {
                         appointments={filteredAppointments}
                         loading={currentLoading}
                         error={currentError}
+                        companyName={company.name}
                         onStatusChange={handleStatusChange}
                         onRegisterPayment={handleRegisterPayment}
+                        onCreateInfinitePayLink={handleCreateInfinitePayLink}
                     />
 
                 </section>
@@ -699,7 +709,7 @@ export default function Dashboard() {
                                 </p>
                                 <div className={styles.paymentBreakdown}>
                                     {[
-                                        ['mercado_pago', 'Online (Mercado Pago)'],
+                                        ['infinitepay', 'Online (InfinitePay)'],
                                         ['pix', 'Pix no estabelecimento'],
                                         ['cash', 'Dinheiro'],
                                         ['card', 'Cartão no estabelecimento'],

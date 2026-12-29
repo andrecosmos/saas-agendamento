@@ -44,3 +44,44 @@ test('allows the customer flow to open WhatsApp without a recipient phone', () =
   assert.equal(url.origin + url.pathname, 'https://wa.me/');
   assert.match(url.searchParams.get('text'), /Meu Agendamento Confirmado/);
 });
+
+test('builds an admin WhatsApp reminder with appointment details', () => {
+  const link = gerarLinkWhatsApp({
+    servico: 'Corte',
+    profissional: 'Ana',
+    data: '29/12/2026',
+    horario: '14:30',
+    telefoneCliente: '(11) 99999-9999',
+    nomeCliente: 'Maria'
+  }, { name: 'Studio Exemplo' }, 'reminder');
+  const url = new URL(link);
+  const message = url.searchParams.get('text');
+
+  assert.equal(url.pathname, '/5511999999999');
+  assert.match(message, /lembrete do seu agendamento/);
+  assert.match(message, /29\/12\/2026/);
+  assert.match(message, /14:30/);
+});
+
+test('builds an admin WhatsApp checkout message with a secure payment link', () => {
+  const link = gerarLinkWhatsApp({
+    servico: 'Corte',
+    profissional: 'Ana',
+    data: '29/12/2026',
+    horario: '14:30',
+    telefoneCliente: '(11) 99999-9999',
+    nomeCliente: 'Maria',
+    paymentAmount: 75,
+    checkoutUrl: 'https://checkout.infinitepay.io/link/123'
+  }, { name: 'Studio Exemplo' }, 'payment');
+  const url = new URL(link);
+  const message = url.searchParams.get('text');
+
+  assert.match(message, /R\$\s*75,00/);
+  assert.match(message, /https:\/\/checkout\.infinitepay\.io\/link\/123/);
+
+  assert.equal(gerarLinkWhatsApp({
+    telefoneCliente: '(11) 99999-9999',
+    checkoutUrl: 'http://checkout.infinitepay.io/link/123'
+  }, { name: 'Studio Exemplo' }, 'payment'), '');
+});

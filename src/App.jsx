@@ -12,9 +12,9 @@ import PerfilEstabelecimento from './pages/PerfilEstabelecimento';
 import { gerarLinkWhatsApp } from './hooks/whatsappHelper'; // Importando a função do helper
 
 const checkoutReturnMessages = {
-  success: 'Retorno recebido. O Mercado Pago está validando o pagamento; consulte Minha Conta para acompanhar a confirmação.',
-  pending: 'O pagamento está pendente. O agendamento só será confirmado após a validação do Mercado Pago.',
-  failure: 'O checkout foi encerrado sem confirmação. A reserva temporária será liberada após o prazo de pagamento.'
+  success: 'Retorno do checkout recebido. Estamos validando o pagamento com a InfinitePay.',
+  pending: 'O pagamento ainda não foi confirmado. Consulte Minha Conta para acompanhar a atualização.',
+  failure: 'O checkout não confirmou o pagamento. O pagamento poderá ser feito no estabelecimento.'
 };
 
 export default function App() {
@@ -45,9 +45,26 @@ export default function App() {
 const [confirmedData, setConfirmedData] = useState(null);
 // Controla o estado de envio do agendamento para o backend
 const [submittingBooking, setSubmittingBooking] = useState(false);
-const checkoutReturnMessage = checkoutReturnMessages[
-  new URLSearchParams(location.search).get('checkout_return')
-] || '';
+const checkoutReturnType = new URLSearchParams(location.search).get('checkout_return');
+const [checkoutVerification, setCheckoutVerification] = useState(null);
+const checkoutParams = new URLSearchParams(location.search);
+const checkoutOrderNsu = checkoutParams.get('order_nsu');
+const checkoutTransactionNsu = checkoutParams.get('transaction_nsu');
+const checkoutSlug = checkoutParams.get('slug');
+const checkoutRequestKey = [
+  company?._id,
+  checkoutOrderNsu,
+  checkoutTransactionNsu,
+  checkoutSlug
+].join(':');
+const checkoutReturnMessage = checkoutVerification?.key === checkoutRequestKey
+  ? checkoutVerification.message
+  : checkoutReturnType === 'success' && !signed
+    ? 'Entre na sua conta para validar o pagamento retornado pela InfinitePay.'
+    : checkoutReturnType === 'success' &&
+        (!checkoutOrderNsu || !checkoutTransactionNsu || !checkoutSlug)
+      ? 'Não recebemos todos os dados para validar o pagamento. Consulte Minha Conta ou fale com o estabelecimento.'
+      : checkoutReturnMessages[checkoutReturnType] || '';
 const selectedServiceDetails = services.filter((service) =>
   selectedServiceIds.includes(service._id)
 );
@@ -111,6 +128,53 @@ function toggleServiceSelection(serviceId) {
     if (companySlug) loadCompany();
   }, [companySlug]);
 
+  useEffect(() => {
+    if (
+      checkoutReturnType !== 'success' ||
+      !signed ||
+      !company?._id ||
+      !checkoutOrderNsu ||
+      !checkoutTransactionNsu ||
+      !checkoutSlug
+    ) return undefined;
+
+    let active = true;
+    appointmentService.verifyInfinitePayPayment(company._id, {
+      orderNsu: checkoutOrderNsu,
+      transactionNsu: checkoutTransactionNsu,
+      slug: checkoutSlug
+    })
+      .then((response) => {
+        if (!active) return;
+        setCheckoutVerification({
+          key: checkoutRequestKey,
+          message: response.paid
+            ? 'Pagamento confirmado pela InfinitePay. Consulte Minha Conta para ver os detalhes do agendamento.'
+            : checkoutReturnMessages.pending
+        });
+      })
+      .catch((error) => {
+        if (!active) return;
+        setCheckoutVerification({
+          key: checkoutRequestKey,
+          message: error.message ||
+            'Não foi possível validar o pagamento agora. Consulte Minha Conta e tente novamente.'
+        });
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [
+    checkoutOrderNsu,
+    checkoutRequestKey,
+    checkoutReturnType,
+    checkoutSlug,
+    checkoutTransactionNsu,
+    company?._id,
+    signed
+  ]);
+
 
   // 🌟 ADICIONADO: BLOQUEIO E LOGOUT EM TEMPO REAL PARA AGENDAMENTO PÚBLICO (MULTITENANCY)
   // Se o cliente estiver logado na Empresa A mas acessar a URL da Empresa B, ele é deslogado silenciosamente
@@ -165,7 +229,15 @@ function toggleServiceSelection(serviceId) {
           selectedServiceIds,
           selectedDate
         );
-        if (active) setAvailableSlots(response.availableSlots);
+        if (active) {
+          setAvailableSlots(response.availableSlots);
+          const isBookingOpen = response.isBookingOpen !== false;
+          setCompany((currentCompany) => (
+            currentCompany && currentCompany.isBookingOpen !== isBookingOpen
+              ? { ...currentCompany, isBookingOpen }
+              : currentCompany
+          ));
+        }
       } catch (err) {
         if (active) {
           setError(err.message || 'Erro ao carregar horários.');
@@ -329,6 +401,11 @@ function toggleServiceSelection(serviceId) {
           {checkoutReturnMessage}
         </div>
       )}
+      {company?.isBookingOpen === false && (
+        <div className={styles.alertError} role="status">
+          A agenda está temporariamente fechada. Não estamos aceitando novos agendamentos no momento.
+        </div>
+      )}
       
       {/* TELA 1: PERFIL */}
       {/* 🌟 TELA 1: PERFIL DO ESTABELECIMENTO (NOVO COMPONENTE) */}
@@ -472,7 +549,9 @@ function toggleServiceSelection(serviceId) {
             <div className={styles.slotsDivider}>
               <h2 className={styles.slotsTitle}>Horários para {dateFormatted}:</h2>
               
-              {selectedServiceIds.length === 0 || !selectedStaff ? (
+              {company?.isBookingOpen === false ? (
+                <div className={styles.slotsEmptyState}>A agenda está temporariamente fechada para novos agendamentos.</div>
+              ) : selectedServiceIds.length === 0 || !selectedStaff ? (
                 <div className={styles.slotsEmptyState}>Selecione ao menos um serviço e o profissional acima para liberar os horários.</div>
               ) : loadingSlots ? (
                 <div className={styles.slotsLoading}>Carregando horários vagos...</div>

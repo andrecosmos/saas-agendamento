@@ -52,6 +52,10 @@ export const appointmentService = {
   updateStatus: (appointmentId, companyId, status) => api.patch('/api/appointments/update-status', { appointmentId, companyId, status }),
   recordAppointmentPayment: (appointmentId, method) =>
     api.patch('/api/appointments/record-payment', { appointmentId, method }),
+  createInfinitePayLink: (appointmentId, companyId) =>
+    api.post('/api/appointments/infinitepay-link', { appointmentId, companyId }),
+  verifyInfinitePayPayment: (companyId, paymentData) =>
+    api.post('/api/payments/infinitepay/verify', { companyId, ...paymentData }),
   getReportSummary: (companyId, from, to) =>
     api.get('/api/reports/summary', { params: { companyId, from, to } }),
   

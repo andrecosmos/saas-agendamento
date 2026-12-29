@@ -30,16 +30,18 @@ Cada empresa opera em uma área isolada pelo `companySlug` e pelo vínculo do us
 - Listagem e filtros de agendamentos.
 - Cadastro de empresa, serviços, profissionais e clientes.
 - Criação manual de agendamentos.
+- Fechamento e reabertura da agenda para novos agendamentos de clientes.
 - Alteração de status: confirmado, concluído ou cancelado.
-- Registro de pagamentos em dinheiro, cartão ou PIX.
+- Geração de checkout InfinitePay e envio manual do link pelo WhatsApp.
+- Registro manual de pagamentos em InfinitePay, dinheiro, cartão ou PIX após a confirmação do administrador.
+- Envio manual de lembretes de agendamento pelo WhatsApp.
 - Configuração de nome, telefone, logo e banner.
-- Configuração ou remoção do token do Mercado Pago.
+- Configuração ou remoção das credenciais da InfinitePay.
 - Relatórios por período.
 
 ### Pagamentos e mídia
 
-- Preferências de pagamento do Mercado Pago.
-- Webhook para confirmar pagamentos.
+- Links de checkout da InfinitePay. No fluxo público, o pagamento é validado após o retorno do cliente; links gerados pelo admin são confirmados manualmente no painel.
 - Expiração de reservas pendentes.
 - Bloqueio temporário de horários durante o fluxo de criação.
 - Upload de imagens para o Vercel Blob.
@@ -55,7 +57,7 @@ Cada empresa opera em uma área isolada pelo `companySlug` e pelo vínculo do us
 | API | Node.js, Express 5 |
 | Banco de dados | MongoDB com Mongoose 9 |
 | Autenticação | JWT, bcryptjs e suporte a hash legado SHA-256 |
-| Pagamentos | SDK Mercado Pago |
+| Pagamentos | API de Checkout InfinitePay |
 | Upload | Vercel Blob |
 | Datas | date-fns, date-fns/tz e timezone `America/Sao_Paulo` |
 | Testes | Node.js Test Runner |
@@ -92,7 +94,7 @@ saas-agendamento/
 - npm.
 - Instância MongoDB acessível, local ou MongoDB Atlas.
 - Conta Vercel para upload e hospedagem em produção.
-- Conta Mercado Pago para habilitar checkout real.
+- Conta InfinitePay para habilitar checkout real.
 
 ## Configuração local
 
@@ -118,12 +120,12 @@ API_PORT=5005
 | Variável | Uso |
 | --- | --- |
 | `API_PORT` | Porta da API local. O padrão é `5005`. |
-| `PUBLIC_APP_URL` | Origem HTTPS pública da aplicação. Necessária para retornar ao site e receber webhooks do Mercado Pago. Não informe caminho no valor. |
+| `PUBLIC_APP_URL` | Origem HTTPS pública da aplicação, usada no retorno do checkout. Não informe caminho no valor. |
 | `VERCEL_URL` | Origem fornecida pela Vercel; usada como fallback público quando `PUBLIC_APP_URL` não existe. |
 | `BLOB_READ_WRITE_TOKEN` | Token do Vercel Blob para uploads de imagens. |
 | `PORT` | Porta usada pelo Vite; o padrão é `3000`. |
 
-O Mercado Pago pode ser configurado por estabelecimento na área administrativa. Cada empresa pode possuir seu próprio access token.
+Configure a API Key ou a InfiniteTag da InfinitePay de cada estabelecimento na área administrativa. A API Key é mantida somente no servidor; quando ela está configurada, a InfiniteTag não é enviada ao checkout.
 
 ### Variáveis de ambiente e segurança
 
@@ -208,18 +210,19 @@ A API está concentrada em `api/index.js`.
 | `POST /api/appointments/create` | Cria um agendamento. |
 | `GET /api/appointments/list` | Lista agendamentos da empresa. |
 | `PATCH /api/appointments/update-status` | Atualiza status do agendamento. |
-| `PATCH /api/appointments/record-payment` | Registra pagamento manual. |
+| `POST /api/appointments/infinitepay-link` | Gera ou recupera o link InfinitePay de um agendamento (admin). |
+| `PATCH /api/appointments/record-payment` | Registra pagamento confirmado manualmente pelo admin. |
 | `GET /api/reports/summary` | Retorna resumo financeiro e operacional. |
 | `GET /api/cliente/meus-agendamentos` | Lista agendamentos do cliente autenticado. |
 | `DELETE /api/cliente/cancelar/:id` | Cancela o agendamento do próprio cliente. |
-| `POST /api/webhooks/mercado-pago` | Recebe notificações de pagamento. |
+| `POST /api/payments/infinitepay/verify` | Valida o pagamento retornado pelo checkout usando a API da InfinitePay. |
 | `POST /api/upload` | Faz upload de imagem para o Vercel Blob. |
 
 Rotas administrativas exigem token Bearer com papel `admin`. Rotas do cliente exigem papel `user`. A API valida o `companyId` para impedir acesso cruzado entre estabelecimentos.
 
 ## Modelo de dados
 
-- **Company:** dados públicos, plano, logo, banner e credencial privada do Mercado Pago.
+- **Company:** dados públicos, plano, logo, banner, estado da agenda e credenciais privadas da InfinitePay.
 - **User:** usuário administrativo ou cliente, vinculado a uma empresa.
 - **Customer:** dados auxiliares de clientes.
 - **Service:** nome, descrição, duração, preço, imagem e status.
@@ -241,9 +244,11 @@ No navegador, a sessão fica armazenada no `localStorage` nas chaves `@App:token
 3. O cliente escolhe serviços, profissional e data.
 4. A API calcula os horários livres considerando duração, conflitos e bloqueios temporários.
 5. Um cliente autenticado cria o agendamento.
-6. O agendamento pode exigir confirmação por pagamento ou seguir como pendente.
-7. O webhook do Mercado Pago atualiza o pagamento e o status da reserva.
+6. O agendamento é confirmado e pode ser pago no estabelecimento ou pelo checkout InfinitePay.
+7. No checkout público, quando o cliente retorna, o servidor consulta a InfinitePay e atualiza o pagamento somente após validar a transação e o valor. Para links gerados pelo admin, o admin confere o pagamento externamente e registra-o no painel.
 8. A área administrativa acompanha e atualiza o atendimento.
+
+O status do pagamento do checkout público é atualizado quando o cliente retorna ao site. O checkout gerado pelo admin não depende de retorno: sua confirmação é manual. Os fluxos não dependem de webhook nem de tarefas em background.
 
 ## Testes e qualidade
 
@@ -266,14 +271,10 @@ npm run build
 2. Configure `MONGODB_URI`, `JWT_SECRET` e `PUBLIC_APP_URL`.
 3. Configure `BLOB_READ_WRITE_TOKEN` caso os uploads estejam disponíveis.
 4. Faça o deploy.
-5. Configure o webhook do Mercado Pago para apontar para:
-
-```text
-https://SEU-DOMINIO/api/webhooks/mercado-pago
-```
-
-6. Informe em `PUBLIC_APP_URL` apenas a origem HTTPS pública, sem caminho, por exemplo:
+5. Informe em `PUBLIC_APP_URL` apenas a origem HTTPS pública, sem caminho, por exemplo:
 
 ```text
 https://app.exemplo.com
 ```
+
+6. Cada estabelecimento pode configurar a própria API Key ou InfiniteTag da InfinitePay em **Painel Admin → Configurações**. O sistema cria links na função serverless existente; links do fluxo público são validados no retorno, e os gerados pelo admin são confirmados manualmente no painel.

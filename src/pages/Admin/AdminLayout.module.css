@@ -1,127 +1,160 @@
-/* Container que envelopa todo o site */
 .layoutContainer {
-  display: flex;
-  flex-direction: column; /* Celular empilha a barra de topo e o conteúdo */
   min-height: 100vh;
-  background-color: #f3f4f6;
-  font-family: sans-serif;
+  background: #f3f4f6;
 }
 
-/* Barra de Topo exclusiva para o Celular */
-.mobileHeader {
+.header {
+  position: relative;
+  z-index: 2;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  background-color: #0f172a;
-  color: #ffffff;
-  padding: 1rem;
-  border-bottom: 1px solid #1e293b;
-  width: 100%;
-  box-sizing: border-box;
-}
-
-.mobileTitle {
-  font-size: 1.125rem;
-  font-weight: 700;
-}
-
-.menuButton {
-  background: transparent;
-  border: none;
-  color: #ffffff;
-  font-size: 1.5rem;
-  cursor: pointer;
-  padding: 0.25rem 0.5rem;
-}
-
-/* Menu Lateral / Sidebar */
-.sidebar {
-  background-color: #0f172a;
+  gap: 1.25rem;
+  min-height: 76px;
+  padding: 0.75rem clamp(1rem, 3vw, 2.5rem);
+  background: #83a8ff;
   color: #e2e8f0;
-  position: fixed; /* Fixado no topo da tela no mobile */
-  top: 0;
-  left: -280px; /* Começa escondido para fora da tela à esquerda */
-  width: 280px;
-  height: 100vh;
-  z-index: 1000;
-  transition: transform 0.3s ease; /* Efeito suave de deslizar */
-  box-shadow: 4px 0 10px rgba(0, 0, 0, 0.3);
-  box-sizing: border-box;
+  box-shadow: 0 2px 10px rgb(15 23 42 / 12%);
 }
 
-/* Quando o estado de aberto estiver ativo, move a barra para dentro da tela */
-.sidebarOpen {
-  transform: translateX(280px);
+.brand {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
 }
 
-/* Fundo escurecido atrás do menu no celular */
-.overlay {
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 100vw;
-  height: 100vh;
-  background-color: rgba(0, 0, 0, 0.5);
-  z-index: 999;
+.companyName {
+  overflow: hidden;
+  max-width: 18rem;
+  color: #0c0c0c;
+  font-size: 1rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-/* Área de Conteúdo Principal */
-.mainContent {
+.badge {
+  border-radius: 999px;
+  background: rgb(255, 255, 255);
+  padding: 0.12rem 0.5rem;
+  color: #a5b4fc;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.desktopNavigation {
   flex: 1;
-  padding: 1rem;
-  overflow-y: auto;
+  min-width: 0;
 }
 
-/* Botão de Fechar dentro da Sidebar no mobile */
-.closeButton {
+.sessionActions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.sessionName {
+  overflow: hidden;
+  max-width: 12rem;
+  color: #fdfdfd;
+  font-size: 0.8rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.logoutButton {
+  border: 1px solid #475569;
+  border-radius: 0.55rem;
   background: transparent;
-  border: none;
-  color: #ef4444;
-  font-size: 1.25rem;
-  font-weight: bold;
+  padding: 0.45rem 0.7rem;
+  color: #ffffff;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
   cursor: pointer;
-  padding: 1rem;
-  text-align: right;
-  width: 100%;
-  display: block;
 }
 
-/* =========================================================
-   MEDIA QUERY: Computadores e Tablets (Telas Grandes)
-   ========================================================= */
-@media (min-width: 1024px) {
-  .layoutContainer {
-    flex-direction: row; /* Volta a ficar lado a lado no PC */
+.logoutButton:hover {
+  background: #ffffff;
+  color: #7a05ff;
+}
+
+@media (min-width: 1200px) {
+  .header {
+    border-bottom: 1px solid #dbeafe;
+    background: linear-gradient(110deg, #f8fbff 0%, #eaf4ff 100%);
+    color: #535533;
+    box-shadow: 0 3px 14px rgb(59 130 246 / 8%);
   }
 
-  .mobileHeader, .closeButton {
-    display: none; /* Esconde elementos do celular no computador */
+  .companyName {
+    color: #1e3a8a;
   }
 
-  .sidebar {
-    position: relative; /* Volta para o fluxo normal do layout */
-    left: 0;
-    width: 256px;
-    height: auto;
-    min-height: 100vh;
-    box-shadow: none;
-    transition: none;
+  .badge {
+    background: rgb(96 165 250 / 14%);
+    color: #2563eb;
   }
 
-  .mainContent {
-    padding: 2rem;
+  .sessionName {
+    color: #526783;
   }
-  
-  .overlay {
-    display: none;
+
+  .logoutButton {
+    border-color: #bfdbfe;
+    color: #1d4ed8;
+  }
+
+  .logoutButton:hover {
+    background: #dbeafe;
+    color: #1e40af;
   }
 }
 
-/* Suporte para Loading/Erro */
+.mainContent {
+  width: min(100%, 1600px);
+  margin: 0 auto;
+  padding: 1.5rem clamp(1rem, 3vw, 2.5rem) 2rem;
+}
+
 .centerScreen {
   display: flex;
   min-height: 100vh;
   align-items: center;
   justify-content: center;
   color: #6b7280;
+}
+
+@media (max-width: 1199px) {
+  .header {
+    min-height: 66px;
+    padding: 0.65rem 0.9rem;
+  }
+
+  .companyName {
+    max-width: 45vw;
+    font-size: 0.95rem;
+  }
+
+  .desktopNavigation {
+    display: none;
+  }
+
+  .sessionName {
+    max-width: 25vw;
+  }
+
+  .mainContent {
+    padding: 1rem 0.75rem calc(6rem + env(safe-area-inset-bottom));
+  }
+}
+
+@media (max-width: 420px) {
+  .sessionName {
+    display: none;
+  }
 }

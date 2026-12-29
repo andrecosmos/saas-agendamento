@@ -10,6 +10,7 @@ const CompanySchema = new mongoose.Schema({
     enum: ['active', 'past_due', 'trial'], 
     default: 'trial' 
   },
+  isBookingOpen: { type: Boolean, default: true },
   
   // --- NOVOS CAMPOS PARA ARMAZENAR AS IMAGENS ---
   bannerUrl: { 
@@ -23,7 +24,8 @@ const CompanySchema = new mongoose.Schema({
   // ----------------------------------------------
   
   settings: {
-    mercadoPagoAccessToken: { type: String, default: null, select: false }
+    infinitePayApiKey: { type: String, default: null, select: false },
+    infinitePayHandle: { type: String, default: null }
   }  
 
 }, { timestamps: true });

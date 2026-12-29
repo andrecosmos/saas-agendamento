@@ -7,8 +7,10 @@ export default function AppointmentList({
     appointments,
     loading,
     error,
+    companyName,
     onStatusChange,
-    onRegisterPayment
+    onRegisterPayment,
+    onCreateInfinitePayLink
 }) {
 
     if (loading) {
@@ -41,8 +43,10 @@ export default function AppointmentList({
                 <AppointmentCard
                     key={appointment._id}
                     appointment={appointment}
+                    companyName={companyName}
                     onStatusChange={onStatusChange}
                     onRegisterPayment={onRegisterPayment}
+                    onCreateInfinitePayLink={onCreateInfinitePayLink}
                 />
             ))}
         </div>
