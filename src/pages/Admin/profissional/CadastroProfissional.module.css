@@ -55,6 +55,33 @@
   border-color: #16a34a;
 }
 
+.imageField {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.imagePreview,
+.imagePlaceholder {
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  border: 1px solid #ddd;
+}
+
+.imagePreview {
+  object-fit: cover;
+}
+
+.imagePlaceholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #f1f5f9;
+  color: #64748b;
+  font-size: 12px;
+}
+
 .services {
   margin-top: 10px;
 }

@@ -42,11 +42,11 @@ export default function PerfilEstabelecimento({
           
           {/* Badges de Prova Social e Urgência */}
           <div className={styles.badgesRow}>
-            <span className={styles.badgeRating}>⭐ 4.9 (124 avaliações)</span>
-            <span className={styles.badgeStatus}>🟢 Aberto agora</span>
+            <span className={styles.badgeRating}>🏆 Atendimento Especializado</span>
+            <span className={styles.badgeStatus}>🟢 Agendamento online disponível</span>
           </div>
           
-          <p className={styles.businessAddress}>📍 {company?.address || 'Centro, São Paulo'}</p>
+          <p className={styles.businessAddress}>📍 {company?.address || 'Perto de Você'}</p>
         </div>
       </div>
 
@@ -119,9 +119,7 @@ export default function PerfilEstabelecimento({
 
       {/* 🗺️ RODAPÉ INFORMATIVO */}
       <footer className={styles.profileFooter}>
-        <h3>📍 Localização e Contato</h3>
-        <p>{company?.address || 'Endereço completo não informado'}</p>
-        
+       
         {/* 🌟 RENDERIZAÇÃO DO TELEFONE E WHATSAPP */}
         {company?.phone && (
           <div className={styles.contactBlock}>

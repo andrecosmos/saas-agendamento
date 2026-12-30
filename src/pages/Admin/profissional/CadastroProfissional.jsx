@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   useNavigate,
   useOutletContext
@@ -13,6 +13,8 @@ import styles from './CadastroProfissional.module.css';
 function CadastroProfissional() {
   const { company } = useOutletContext();
   const navigate = useNavigate();
+  const staffImageInputRef = useRef(null);
+  const [imagePreview, setImagePreview] = useState(null);
 
   const [form, setForm] = useState({
     name: '',
@@ -82,6 +84,11 @@ function CadastroProfissional() {
     });
   }
 
+  function handleImageChange(event) {
+    const file = event.target.files?.[0];
+    setImagePreview(file ? URL.createObjectURL(file) : null);
+  }
+
   async function handleSubmit(event) {
     event.preventDefault();
     setMessage({
@@ -100,10 +107,20 @@ function CadastroProfissional() {
     try {
       setLoading(true);
 
+      let finalImageUrl = null;
+
+      if (staffImageInputRef.current?.files?.length > 0) {
+        const uploadResult = await appointmentService.uploadImage(
+          staffImageInputRef.current.files[0]
+        );
+        finalImageUrl = uploadResult.url;
+      }
+
       await appointmentService.createStaff({
         companyId: company._id,
         name: form.name,
         email: form.email,
+        imageUrl: finalImageUrl,
         specialties: form.specialties
       });
 
@@ -117,6 +134,10 @@ function CadastroProfissional() {
         email: '',
         specialties: []
       });
+      setImagePreview(null);
+      if (staffImageInputRef.current) {
+        staffImageInputRef.current.value = '';
+      }
 
     } catch (error) {
       console.error('Erro ao cadastrar profissional:', error);
@@ -141,6 +162,27 @@ function CadastroProfissional() {
 
       <div className={styles.card}>
         <form onSubmit={handleSubmit}>
+          <div className={styles.field}>
+            <label>Foto do profissional (Opcional)</label>
+            <div className={styles.imageField}>
+              {imagePreview ? (
+                <img
+                  src={imagePreview}
+                  alt="Preview do profissional"
+                  className={styles.imagePreview}
+                />
+              ) : (
+                <div className={styles.imagePlaceholder}>Sem foto</div>
+              )}
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                ref={staffImageInputRef}
+                onChange={handleImageChange}
+              />
+            </div>
+          </div>
+
           <div className={styles.field}>
             <label htmlFor="name">Nome completo</label>
             <input

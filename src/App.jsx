@@ -521,7 +521,15 @@ function toggleServiceSelection(serviceId) {
                       }}
                     >
                       <div className={styles.staffAvatar}>
-                        {st.name.charAt(0).toUpperCase()}
+                        {st.imageUrl ? (
+                          <img
+                            src={st.imageUrl}
+                            alt={st.name}
+                            className={styles.staffAvatarImage}
+                          />
+                        ) : (
+                          st.name.charAt(0).toUpperCase()
+                        )}
                       </div>
                       <h3>{st.name}</h3>
                     </div>

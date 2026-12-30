@@ -4,6 +4,7 @@ const StaffSchema = new mongoose.Schema({
   companyId: { type: mongoose.Schema.Types.ObjectId, ref: 'Company', required: true },
   name: { type: String, required: true },
   email: { type: String },
+  imageUrl: { type: String, default: null },
   specialties: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Service' }], // IDs dos serviços que ele faz
   isActive: { type: Boolean, default: true },
   bookingLockToken: { type: String, select: false },

@@ -1184,17 +1184,23 @@ app.post('/api/services/create', authenticate, requireAdmin, requireCompanyScope
 // ==========================================
 app.post('/api/staff/create', authenticate, requireAdmin, requireCompanyScope, async (req, res) => {
   try {
-    const { name, email, specialties } = req.body;
+    const { name, email, specialties, imageUrl } = req.body;
     const companyId = req.auth.companyId;
 
     if (!name) {
       return res.status(400).json({ error: 'Empresa e nome do profissional são obrigatórios.' });
     }
 
+    if (imageUrl !== undefined && imageUrl !== null &&
+      (typeof imageUrl !== 'string' || !imageUrl.trim())) {
+      return res.status(400).json({ error: 'A URL da foto informada é inválida.' });
+    }
+
     const newStaff = await Staff.create({
       companyId,
       name,
       email: email || '',
+      imageUrl: typeof imageUrl === 'string' && imageUrl.trim() ? imageUrl.trim() : null,
       specialties: specialties || [], // Array de IDs de serviços cadastrados
       isActive: true
     });
